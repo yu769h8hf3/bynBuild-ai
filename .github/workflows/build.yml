@@ -27,29 +27,36 @@ jobs:
 
       - name: Generate Android platform files
         run: |
-          flutter create --platforms=android --org com.example.aibot .
-          rm -rf test
+          rm -rf android test
+          flutter create --platforms=android --org com.example.aibot --project-name ai_bot_app /tmp/flutter_android
+          cp -r /tmp/flutter_android/android ./android
+          rm -rf /tmp/flutter_android
 
       - name: Configure Android permissions and app label
         run: |
           python3 - << 'EOF'
+          import re
           from pathlib import Path
+
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           content = manifest_path.read_text(encoding="utf-8")
+
           permission = '<uses-permission android:name="android.permission.INTERNET"/>'
-          if permission not in content:
-              content = content.replace(
-                  "<application",
-                  f"    {permission}\n    <application",
-                  1,
+          if 'android.permission.INTERNET' not in content:
+              content = re.sub(
+                  r'(<application\b)',
+                  f'    {permission}\n    \\1',
+                  content,
+                  count=1,
               )
-          import re
+
           content = re.sub(
               r'android:label="[^"]*"',
               'android:label="بوت الذكاء الاصطناعي"',
               content,
               count=1,
           )
+
           manifest_path.write_text(content, encoding="utf-8")
           EOF
 
