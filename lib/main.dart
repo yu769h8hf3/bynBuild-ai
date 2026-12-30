@@ -1,142 +1,60 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import 'chat_screen.dart';
 import 'models.dart';
+import 'screens/home_shell.dart';
+import 'services/storage_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const AiBotApp());
+  runApp(const OmniAssistantApp());
 }
 
-class AiBotApp extends StatefulWidget {
-  const AiBotApp({super.key});
+class OmniAssistantApp extends StatefulWidget {
+  const OmniAssistantApp({super.key});
 
   @override
-  State<AiBotApp> createState() => _AiBotAppState();
+  State<OmniAssistantApp> createState() => _OmniAssistantAppState();
 }
 
-class _AiBotAppState extends State<AiBotApp> {
-  static const String _settingsKey = 'bot_settings_v1';
-  static const String _conversationsKey = 'bot_conversations_v1';
-
-  BotSettings _settings = const BotSettings();
-  List<Conversation> _conversations = [];
-  String _activeConversationId = '';
+class _OmniAssistantAppState extends State<OmniAssistantApp> {
+  final StorageService _storage = StorageService();
+  AppSettings _settings = const AppSettings();
   bool _loaded = false;
 
   @override
   void initState() {
     super.initState();
-    _loadState();
+    _init();
   }
 
-  Conversation _createEmptyConversation() => Conversation(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        title: 'محادثة جديدة',
-        updatedAt: DateTime.now(),
-        messages: [],
-      );
-
-  Future<void> _loadState() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final rawSettings = prefs.getString(_settingsKey);
-    if (rawSettings != null && rawSettings.isNotEmpty) {
-      try {
-        _settings = BotSettings.fromJson(
-          Map<String, dynamic>.from(jsonDecode(rawSettings) as Map),
-        );
-      } catch (_) {
-        _settings = const BotSettings();
-      }
-    }
-
-    final rawConversations = prefs.getString(_conversationsKey);
-    if (rawConversations != null && rawConversations.isNotEmpty) {
-      try {
-        _conversations = Conversation.decodeList(rawConversations);
-      } catch (_) {
-        _conversations = [];
-      }
-    }
-
-    if (_conversations.isEmpty) {
-      final first = _createEmptyConversation();
-      _conversations = [first];
-    }
-    _activeConversationId = _conversations.first.id;
-
+  Future<void> _init() async {
+    final s = await _storage.loadSettings();
     if (!mounted) return;
-    setState(() => _loaded = true);
-  }
-
-  Future<void> _saveSettings(BotSettings settings) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
-    if (!mounted) return;
-    setState(() => _settings = settings);
-  }
-
-  Future<void> _saveConversations() async {
-    _conversations.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_conversationsKey, Conversation.encodeList(_conversations));
-  }
-
-  void _newConversation() {
-    final created = _createEmptyConversation();
     setState(() {
-      _conversations.insert(0, created);
-      _activeConversationId = created.id;
+      _settings = s;
+      _loaded = true;
     });
-    _saveConversations();
   }
 
-  void _selectConversation(String id) {
-    setState(() => _activeConversationId = id);
-  }
-
-  void _deleteConversation(String id) {
-    setState(() {
-      _conversations.removeWhere((c) => c.id == id);
-      if (_conversations.isEmpty) {
-        _conversations.add(_createEmptyConversation());
-      }
-      if (!_conversations.any((c) => c.id == _activeConversationId)) {
-        _activeConversationId = _conversations.first.id;
-      }
-    });
-    _saveConversations();
-  }
-
-  void _clearAllConversations() {
-    final fresh = _createEmptyConversation();
-    setState(() {
-      _conversations = [fresh];
-      _activeConversationId = fresh.id;
-    });
-    _saveConversations();
-  }
-
-  ThemeMode get _themeMode {
-    switch (_settings.themeChoice) {
-      case AppThemeChoice.light:
-        return ThemeMode.light;
-      case AppThemeChoice.dark:
-        return ThemeMode.dark;
-      case AppThemeChoice.system:
-        return ThemeMode.system;
-    }
+  Future<void> _updateSettings(AppSettings updated) async {
+    setState(() => _settings = updated);
+    await _storage.saveSettings(updated);
   }
 
   @override
   Widget build(BuildContext context) {
+    final accent = _settings.character.hairColor;
+    final darkScheme = ColorScheme.fromSeed(
+      seedColor: accent,
+      brightness: Brightness.dark,
+    );
+    final lightScheme = ColorScheme.fromSeed(
+      seedColor: accent,
+      brightness: Brightness.light,
+    );
+
     return MaterialApp(
-      title: 'بوت الذكاء الاصطناعي',
+      title: 'المساعد الذكي الشامل',
       debugShowCheckedModeBanner: false,
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar'), Locale('en')],
@@ -145,28 +63,37 @@ class _AiBotAppState extends State<AiBotApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      themeMode: _themeMode,
+      themeMode: _settings.isDarkMode ? ThemeMode.dark : ThemeMode.light,
       theme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF0E7490),
-        brightness: Brightness.light,
+        colorScheme: lightScheme,
+        scaffoldBackgroundColor: const Color(0xFFF6F7FB),
+        cardTheme: CardTheme(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: Colors.grey.shade200),
+          ),
+        ),
       ),
       darkTheme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF22D3EE),
-        brightness: Brightness.dark,
+        colorScheme: darkScheme,
+        scaffoldBackgroundColor: const Color(0xFF0B1020),
+        cardTheme: CardTheme(
+          color: const Color(0xFF141B31),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFF232E52)),
+          ),
+        ),
       ),
       home: _loaded
-          ? ChatScreen(
+          ? HomeShell(
               settings: _settings,
-              conversations: _conversations,
-              activeConversationId: _activeConversationId,
-              onSettingsChanged: _saveSettings,
-              onConversationsChanged: _saveConversations,
-              onSelectConversation: _selectConversation,
-              onNewConversation: _newConversation,
-              onDeleteConversation: _deleteConversation,
-              onClearAllConversations: _clearAllConversations,
+              onSettingsChanged: _updateSettings,
+              storage: _storage,
             )
           : const Scaffold(
               body: Center(child: CircularProgressIndicator()),
